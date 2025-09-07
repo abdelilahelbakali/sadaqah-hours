@@ -1,0 +1,229 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  beneficiary
+  professional
+  admin
+}
+
+enum ServiceMode {
+  online
+  in_person
+}
+
+enum GenderPairing {
+  require
+  prefer
+  ignore
+}
+
+enum CrossGenderPolicy {
+  same_only
+  real_need_ok
+}
+
+enum MahramPreference {
+  preferred
+  not_required
+}
+
+enum EffortBand {
+  light
+  standard
+  specialist
+}
+
+enum InviteStatus {
+  invited
+  accepted
+  declined
+  expired
+  filled
+}
+
+enum PaymentPlan {
+  sadaqah
+  materials_only
+}
+
+enum PaymentStatus {
+  none
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  roles     Role[]
+  createdAt DateTime @default(now())
+
+  // Relations
+  profile        Profile?
+  requests       Request[]
+  offers         Offer[]
+  matches        Match[]
+  invites        Invite[]
+  bookings       Booking[]
+  reviewsGiven   Review[] @relation("fromUser")
+  reviewsReceived Review[] @relation("toUser")
+  creditsLedger  CreditsLedger[]
+  demandLogs     DemandLog[]
+
+  @@map("users")
+}
+
+model Profile {
+  id                    String             @id @default(cuid())
+  userId                String             @unique
+  user                  User               @relation(fields: [userId], references: [id])
+  bio                   String?
+  skills_tags           String[]
+  languages             String[]
+  availability          Json?
+  service_area_km       Int?
+  cross_gender_policy   CrossGenderPolicy  @default(same_only)
+  mahram_preference     MahramPreference   @default(not_required)
+  accepted_payment_modes PaymentPlan?
+
+  @@map("profiles")
+}
+
+model Request {
+  id                    String           @id @default(cuid())
+  requesterId           String
+  requester             User             @relation(fields: [requesterId], references: [id])
+  category              String
+  description           String
+  mode                  ServiceMode
+  urgency               String?
+  location              String?
+  preferred_slots       Json?
+  safeguarding_flags    String[]
+  gender_pairing        GenderPairing    @default(require)
+  real_need_override    Boolean          @default(false)
+  mahram_option         Boolean          @default(false)
+  payment_preference    PaymentPlan?
+  weights_json          Json?
+  status                String           @default("open")
+  createdAt             DateTime         @default(now())
+
+  // Relations
+  matches   Match[]
+  invites   Invite[]
+  bookings  Booking[]
+
+  @@map("requests")
+}
+
+model Offer {
+  id                    String        @id @default(cuid())
+  proId                 String
+  pro                   User          @relation(fields: [proId], references: [id])
+  categories            String[]
+  free_hours_cap        Int?
+  accepted_payment_modes PaymentPlan?
+  discount_policy       String?
+  materials_policy      String?
+  active                Boolean       @default(true)
+
+  @@map("offers")
+}
+
+model Match {
+  id                      String      @id @default(cuid())
+  requestId               String
+  proId                   String
+  request                 Request      @relation(fields: [requestId], references: [id])
+  pro                     User         @relation(fields: [proId], references: [id])
+  match_score             Decimal
+  match_score_breakdown_json Json?
+  status                  String       @default("suggested")
+
+  // Relations
+  invites Invite[]
+  bookings Booking[]
+
+  @@unique([requestId, proId])
+  @@map("matches")
+}
+
+model Invite {
+  id        String      @id @default(cuid())
+  requestId String
+  proId     String
+  request   Request     @relation(fields: [requestId], references: [id])
+  pro       User        @relation(fields: [proId], references: [id])
+  status    InviteStatus @default(invited)
+  createdAt DateTime    @default(now())
+  expiresAt DateTime?
+
+  @@unique([requestId, proId])
+  @@map("invites")
+}
+
+model Booking {
+  id              String        @id @default(cuid())
+  matchId         String        @unique
+  match           Match         @relation(fields: [matchId], references: [id])
+  agreed_slots    Json?
+  location        String?
+  checklist       Json?
+  startedAt       DateTime?
+  endedAt         DateTime?
+  actual_hours    Decimal?
+  effort_band     EffortBand    @default(standard)
+  credits_logged  Decimal?
+  payment_plan    PaymentPlan?
+  payment_status  PaymentStatus @default(none)
+
+  @@map("bookings")
+}
+
+model Review {
+  id        String   @id @default(cuid())
+  fromId    String
+  toId      String
+  from      User     @relation("fromUser", fields: [fromId], references: [id])
+  to        User     @relation("toUser", fields: [toId], references: [id])
+  stars     Int
+  tags      String[]
+  comment   String?
+  createdAt DateTime @default(now())
+
+  @@unique([fromId, toId])
+  @@map("reviews")
+}
+
+model CreditsLedger {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id])
+  credits_delta Decimal
+  source       String
+  reason       String?
+  related_id   String?
+  createdAt    DateTime @default(now())
+
+  @@map("credits_ledger")
+}
+
+model DemandLog {
+  id          String   @id @default(cuid())
+  requesterId String
+  requester   User     @relation(fields: [requesterId], references: [id])
+  skill_tag   String
+  city        String
+  radius_km   Int
+  createdAt   DateTime @default(now())
+
+  @@map("demand_logs")
+}
