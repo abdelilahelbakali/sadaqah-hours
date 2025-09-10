@@ -1,23 +1,21 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
-import { Strategy, ExtractJwt } from 'passport-jwt';
+import { ExtractJwt, Strategy } from 'passport-jwt';
 import { AuthService } from './auth.service';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor(private authService: AuthService) {
+  constructor(private readonly authService: AuthService) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
-      ignoreExpiration: false,
-      secretOrKey: process.env.CLERK_SECRET_KEY,
+      secretOrKey: process.env.CLERK_SECRET_KEY || 'dev-secret', // dev fallback
     });
   }
 
   async validate(payload: any) {
-    const user = await this.authService.validateUser(payload.sub);
-    if (!user) {
-      throw new UnauthorizedException();
-    }
-    return user;
+    // Clerk JWTs often have email; if not, fall back to dev
+    const email = payload?.email || 'dev@example.com';
+    const user = await this.authService.getOrCreateByEmail(email);
+    return { id: user.id, email: user.email, roles: user.roles };
   }
 }

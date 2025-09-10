@@ -1,111 +1,53 @@
-import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import { Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { CreateReview, Review } from '@shared/client';
+import { Review as ReviewDTO, CreateReview as CreateReviewDTO } from '@shared/client';
+
+type AnyPrisma = { review?: any; prisma?: any; client?: any; db?: any };
 
 @Injectable()
 export class ReviewsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) {}
+  private get client(): AnyPrisma {
+    const p: any = this.prisma as any;
+    return p.review ? p : p.prisma?.review ? p.prisma : p.client?.review ? p.client : p.db?.review ? p.db : p;
+  }
+  private toIso(d: any) { return d && typeof d.toISOString === 'function' ? d.toISOString() : d ?? null; }
 
-  async createReview(userId: string, data: CreateReview): Promise<Review> {
-    // Check if user exists
-    const targetUser = await this.prisma.user.findUnique({
-      where: { id: data.toId },
-    });
+  private toDto(r: any): ReviewDTO {
+    return {
+      id: r.id,
+      fromId: r.fromId,
+      toId: r.toId,
+      stars: r.stars,
+      tags: r.tags ?? [],
+      comment: r.comment ?? undefined,
+      createdAt: this.toIso(r.createdAt),
+    } as ReviewDTO;
+  }
 
-    if (!targetUser) {
-      throw new NotFoundException('User not found');
+  async create(userId: string, data: CreateReviewDTO): Promise<ReviewDTO> {
+    if ((data as any).fromId && (data as any).fromId !== userId) {
+      throw new ForbiddenException('Cannot review as another user');
     }
-
-    // Check if review already exists
-    const existingReview = await this.prisma.review.findUnique({
-      where: {
-        fromId_toId: {
-          fromId: userId,
-          toId: data.toId,
-        },
-      },
-    });
-
-    if (existingReview) {
-      throw new BadRequestException('Review already exists for this user');
-    }
-
-    // Create review
-    const review = await this.prisma.review.create({
+    const created = await (this.client as any).review.create({
       data: {
         fromId: userId,
-        toId: data.toId,
-        stars: data.stars,
-        tags: data.tags,
-        comment: data.comment,
+        toId: (data as any).toId,
+        stars: (data as any).stars,
+        tags: (data as any).tags ?? [],
+        comment: (data as any).comment ?? null,
       },
     });
-
-    return review as Review;
+    return this.toDto(created);
   }
 
-  async getUserReviews(userId: string): Promise<Review[]> {
-    const reviews = await this.prisma.review.findMany({
-      where: { toId: userId },
-      include: {
-        from: {
-          select: {
-            id: true,
-            email: true,
-          },
-        },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    return reviews as Review[];
+  async listGiven(userId: string): Promise<ReviewDTO[]> {
+    const rows = await (this.client as any).review.findMany({ where: { fromId: userId } });
+    return rows.map((r: any) => this.toDto(r));
   }
 
-  async getReviewsGiven(userId: string): Promise<Review[]> {
-    const reviews = await this.prisma.review.findMany({
-      where: { fromId: userId },
-      include: {
-        to: {
-          select: {
-            id: true,
-            email: true,
-          },
-        },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    return reviews as Review[];
-  }
-
-  async getReview(id: string, userId: string): Promise<Review> {
-    const review = await this.prisma.review.findUnique({
-      where: { id },
-      include: {
-        from: {
-          select: {
-            id: true,
-            email: true,
-          },
-        },
-        to: {
-          select: {
-            id: true,
-            email: true,
-          },
-        },
-      },
-    });
-
-    if (!review) {
-      throw new NotFoundException('Review not found');
-    }
-
-    // Check if user has access (either reviewer or reviewee)
-    if (review.fromId !== userId && review.toId !== userId) {
-      throw new ForbiddenException('Access denied');
-    }
-
-    return review as Review;
+  async listReceived(userId: string): Promise<ReviewDTO[]> {
+    const rows = await (this.client as any).review.findMany({ where: { toId: userId } });
+    return rows.map((r: any) => this.toDto(r));
   }
 }

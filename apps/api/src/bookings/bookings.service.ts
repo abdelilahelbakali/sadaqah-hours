@@ -1,189 +1,269 @@
-import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+  BadRequestException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { CreateBooking, UpdateBookingTime, CompleteBooking, Booking } from '@shared/client';
+import {
+  CreateBooking,
+  UpdateBookingTime,
+  CompleteBooking,
+  Booking,
+} from '@shared/client';
+
+type AnyPrisma = {
+  booking?: any;
+  match?: any;
+  request?: any;
+  creditsLedger?: any;
+  // common wrappers:
+  prisma?: AnyPrisma;
+  client?: AnyPrisma;
+  db?: AnyPrisma;
+};
 
 @Injectable()
 export class BookingsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) {}
+
+  /** Resolve the actual Prisma client regardless of PrismaService wrapping style. */
+  private get client(): AnyPrisma {
+    const p = this.prisma as unknown as AnyPrisma;
+    if (p.booking && p.match) return p;
+    if (p.prisma?.booking) return p.prisma;
+    if (p.client?.booking) return p.client;
+    if (p.db?.booking) return p.db;
+    return p;
+  }
+
+  /** Normalize Prisma Booking → shared DTO (string timestamps, camelCase). */
+  private toBookingDto(b: any): Booking {
+    const toIso = (d: any) =>
+      d && typeof d.toISOString === 'function' ? d.toISOString() : d ?? null;
+
+    // derive a lightweight “status” for UI if your DTO expects it (optional):
+    // scheduled = no start yet; in_progress = started no end; completed = ended
+    const derivedStatus =
+      !b.startedAt ? 'scheduled' : !b.endedAt ? 'in_progress' : 'completed';
+
+    // credits_logged can be Decimal; make it number when possible
+    const toNumber = (x: any) =>
+      typeof x === 'object' && x !== null && 'toNumber' in x ? x.toNumber() : x;
+
+    return {
+      id: b.id,
+      matchId: b.matchId,
+      agreedSlots: b.agreed_slots ?? b.agreedSlots ?? null,
+      location: b.location ?? null,
+      checklist: b.checklist ?? null,
+      startedAt: toIso(b.startedAt),
+      endedAt: toIso(b.endedAt),
+      actualHours: b.actual_hours ?? b.actualHours ?? null,
+      effortBand: b.effort_band ?? b.effortBand,
+      creditsLogged: toNumber(b.credits_logged ?? b.creditsLogged ?? 0),
+      paymentPlan: b.payment_plan ?? null, // label only in v1
+      paymentStatus: b.payment_status ?? 'none',
+      createdAt: toIso(b.createdAt),
+      updatedAt: toIso(b.updatedAt),
+
+      // helpful context (extra fields are harmless for TS if cast)
+      // @ts-ignore (in case your DTO doesn’t include these fields)
+      proId: b.match?.proId,
+      // @ts-ignore
+      requestId: b.match?.requestId,
+      // @ts-ignore
+      status: derivedStatus,
+    } as unknown as Booking;
+  }
 
   async createBooking(userId: string, data: CreateBooking): Promise<Booking> {
-    // Verify the match exists and user has access
-    const match = await this.prisma.match.findUnique({
+    // Verify match exists and belongs to the requester
+    const match = await this.client.match.findUnique({
       where: { id: data.matchId },
       include: { request: true },
     });
 
-    if (!match) {
-      throw new NotFoundException('Match not found');
-    }
-
-    if (match.request.requesterId !== userId) {
+    if (!match) throw new NotFoundException('Match not found');
+    if (match.request.requesterId !== userId)
       throw new ForbiddenException('Access denied');
-    }
 
-    // Create booking
-    const booking = await this.prisma.booking.create({
+    // Ensure no booking exists yet for this match (Booking.matchId is unique)
+    const existing = await this.client.booking.findUnique({
+      where: { matchId: data.matchId },
+    });
+    if (existing) return this.toBookingDto(existing);
+
+    // Create booking (map camelCase → snake_case)
+    const created = await this.client.booking.create({
       data: {
         matchId: data.matchId,
-        requestId: match.requestId,
-        proId: match.proId,
-        agreedSlots: data.agreedSlots,
-        location: data.location,
-        checklist: data.checklist,
-        effortBand: data.effortBand,
-        paymentPlan: data.paymentPlan,
-        status: 'SCHEDULED',
+        agreed_slots: (data as any).agreedSlots ?? null,
+        location: data.location ?? null,
+        checklist: data.checklist ?? null,
+        effort_band: (data as any).effortBand ?? 'standard',
+        payment_plan: (data as any).paymentPlan ?? null, // v1 label only
+        // payment_status left default 'none'
+      },
+      include: {
+        match: { include: { request: true } },
       },
     });
 
-    return booking as Booking;
+    return this.toBookingDto(created);
   }
 
-  async updateBookingTime(id: string, userId: string, data: UpdateBookingTime): Promise<Booking> {
-    const booking = await this.prisma.booking.findUnique({
+  async updateBookingTime(
+    id: string,
+    userId: string,
+    data: UpdateBookingTime,
+  ): Promise<Booking> {
+    const booking = await this.client.booking.findUnique({
       where: { id },
-      include: { match: true },
+      include: { match: { include: { request: true } } },
     });
 
-    if (!booking) {
-      throw new NotFoundException('Booking not found');
-    }
+    if (!booking) throw new NotFoundException('Booking not found');
 
-    // Check if user has access (either requester or professional)
-    if (booking.match.request.requesterId !== userId && booking.proId !== userId) {
+    // Access allowed to requester or professional
+    const requesterId = booking.match.request.requesterId;
+    const proId = booking.match.proId;
+    if (requesterId !== userId && proId !== userId)
       throw new ForbiddenException('Access denied');
-    }
 
     const updateData: any = {};
+    const now = new Date((data as any).timestamp ?? Date.now());
 
     if (data.action === 'start') {
-      if (booking.status !== 'SCHEDULED') {
-        throw new BadRequestException('Booking must be scheduled to start');
-      }
-      updateData.startedAt = new Date(data.timestamp);
-      updateData.status = 'IN_PROGRESS';
+      // was “SCHEDULED” → we consider “not started yet”
+      if (booking.startedAt)
+        throw new BadRequestException('Booking already started');
+      updateData.startedAt = now;
     } else if (data.action === 'stop') {
-      if (booking.status !== 'IN_PROGRESS') {
-        throw new BadRequestException('Booking must be in progress to stop');
-      }
-      updateData.endedAt = new Date(data.timestamp);
-      
-      // Calculate actual hours (30-minute blocks)
-      if (booking.startedAt) {
-        const startTime = new Date(booking.startedAt);
-        const endTime = new Date(data.timestamp);
-        const diffMs = endTime.getTime() - startTime.getTime();
-        const diffHours = diffMs / (1000 * 60 * 60);
-        const blocks = Math.ceil(diffHours / 0.5); // 30-minute blocks
-        updateData.actualHours = blocks * 0.5;
-      }
+      if (!booking.startedAt)
+        throw new BadRequestException('Booking has not started');
+      if (booking.endedAt)
+        throw new BadRequestException('Booking already stopped');
+
+      updateData.endedAt = now;
+
+      // Calculate actual hours in 30-min blocks
+      const startTime = new Date(booking.startedAt);
+      const diffMs = now.getTime() - startTime.getTime();
+      const diffHours = diffMs / (1000 * 60 * 60);
+      const blocks = Math.ceil(diffHours / 0.5);
+      updateData.actual_hours = blocks * 0.5;
+    } else {
+      throw new BadRequestException('Unknown action');
     }
 
-    const updatedBooking = await this.prisma.booking.update({
+    const updated = await this.client.booking.update({
       where: { id },
       data: updateData,
+      include: { match: { include: { request: true } } },
     });
 
-    return updatedBooking as Booking;
+    return this.toBookingDto(updated);
   }
 
-  async completeBooking(id: string, userId: string, data: CompleteBooking): Promise<Booking> {
-    const booking = await this.prisma.booking.findUnique({
+  async completeBooking(
+    id: string,
+    userId: string,
+    data: CompleteBooking,
+  ): Promise<Booking> {
+    const booking = await this.client.booking.findUnique({
       where: { id },
-      include: { match: true },
+      include: { match: { include: { request: true } } },
     });
 
-    if (!booking) {
-      throw new NotFoundException('Booking not found');
-    }
+    if (!booking) throw new NotFoundException('Booking not found');
 
-    // Check if user has access (either requester or professional)
-    if (booking.match.request.requesterId !== userId && booking.proId !== userId) {
+    const requesterId = booking.match.request.requesterId;
+    const proId = booking.match.proId;
+    if (requesterId !== userId && proId !== userId)
       throw new ForbiddenException('Access denied');
-    }
 
-    if (booking.status !== 'IN_PROGRESS') {
-      throw new BadRequestException('Booking must be in progress to complete');
-    }
+    if (!booking.startedAt)
+      throw new BadRequestException('Booking has not started');
 
-    // Calculate credits based on effort band
-    const effortMultipliers = {
-      LIGHT: 0.75,
-      STANDARD: 1.0,
-      SPECIALIST: 1.40,
+    // Compute credits from provided actualHours (rounded to 0.5h blocks)
+    const effortBand = booking.effort_band ?? 'standard';
+    const multipliers: Record<'light' | 'standard' | 'specialist', number> = {
+      light: 0.75,
+      standard: 1.0,
+      specialist: 1.4,
     };
 
-    const credits = data.actualHours * effortMultipliers[booking.effortBand];
+    const actualHours =
+      (data as any).actualHours ??
+      // derive from times if not provided
+      (booking.startedAt &&
+      (!booking.endedAt || isNaN(new Date(booking.endedAt).getTime()))
+        ? (() => {
+            const end = new Date();
+            const diff =
+              (end.getTime() - new Date(booking.startedAt).getTime()) /
+              (1000 * 60 * 60);
+            return Math.ceil(diff / 0.5) * 0.5;
+          })()
+        : booking.actual_hours ?? 0);
 
-    // Update booking
-    const updatedBooking = await this.prisma.booking.update({
+    const credits = (actualHours || 0) * multipliers[effortBand as any];
+
+    const updated = await this.client.booking.update({
       where: { id },
       data: {
-        actualHours: data.actualHours,
-        checklist: data.finalChecklist,
-        creditsLogged: credits,
-        status: 'COMPLETED',
-        endedAt: new Date(),
-        paymentStatus: 'NONE', // V1 fixed to 'none'
+        actual_hours: actualHours,
+        checklist: (data as any).finalChecklist ?? booking.checklist ?? null,
+        credits_logged: credits,
+        endedAt: booking.endedAt ? booking.endedAt : new Date(),
+        // v1 fixed: payment_status stays 'none'
       },
+      include: { match: { include: { request: true } } },
     });
 
-    // Create credits ledger entry
-    await this.prisma.creditsLedger.create({
+    // Ledger entry for professional
+    await this.client.creditsLedger.create({
       data: {
-        userId: booking.proId,
-        creditsDelta: credits,
-        source: 'BOOKING',
-        reason: `Completed booking for ${booking.effortBand} effort`,
-        relatedId: booking.id,
+        userId: proId,
+        credits_delta: credits,
+        source: 'booking',
+        reason: `Completed booking (${effortBand})`,
+        related_id: booking.id,
       },
     });
 
-    return updatedBooking as Booking;
+    return this.toBookingDto(updated);
   }
 
   async getUserBookings(userId: string): Promise<Booking[]> {
-    const bookings = await this.prisma.booking.findMany({
+    const bookings = await this.client.booking.findMany({
       where: {
         OR: [
           { match: { request: { requesterId: userId } } },
-          { proId: userId },
+          { match: { proId: userId } },
         ],
       },
-      include: {
-        match: {
-          include: {
-            request: true,
-          },
-        },
-      },
+      include: { match: { include: { request: true } } },
       orderBy: { createdAt: 'desc' },
     });
 
-    return bookings as Booking[];
+    return bookings.map((b) => this.toBookingDto(b));
   }
 
   async getBooking(id: string, userId: string): Promise<Booking> {
-    const booking = await this.prisma.booking.findUnique({
+    const booking = await this.client.booking.findUnique({
       where: { id },
-      include: {
-        match: {
-          include: {
-            request: true,
-          },
-        },
-      },
+      include: { match: { include: { request: true } } },
     });
 
-    if (!booking) {
-      throw new NotFoundException('Booking not found');
-    }
+    if (!booking) throw new NotFoundException('Booking not found');
 
-    // Check if user has access
-    if (booking.match.request.requesterId !== userId && booking.proId !== userId) {
+    const requesterId = booking.match.request.requesterId;
+    const proId = booking.match.proId;
+    if (requesterId !== userId && proId !== userId)
       throw new ForbiddenException('Access denied');
-    }
 
-    return booking as Booking;
+    return this.toBookingDto(booking);
   }
 }

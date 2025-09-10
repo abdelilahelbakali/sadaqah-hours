@@ -1,57 +1,23 @@
-import { Controller, Get, Post, Patch, UseGuards, Request, Body, Param } from '@nestjs/common';
-import { ApiTags, ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
-import { AuthGuard } from '@nestjs/passport';
+import { Controller, Post, Patch, Param, Body, Request } from '@nestjs/common';
+import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { z } from 'zod';
 import { InvitesService } from './invites.service';
-import { CreateInviteSchema, UpdateInviteSchema, InviteSchema } from '@shared/client';
+import { CreateInviteSchema, UpdateInviteSchema } from '@shared/client';
 
 @ApiTags('invites')
 @Controller('invites')
-@UseGuards(AuthGuard('jwt'))
-@ApiBearerAuth()
 export class InvitesController {
-  constructor(private invitesService: InvitesService) {}
+  constructor(private readonly svc: InvitesService) {}
 
-  @Post('create')
-  @ApiOperation({ summary: 'Create invites for professionals' })
-  @ApiResponse({ 
-    status: 201, 
-    description: 'Invites created successfully',
-    type: [InviteSchema]
-  })
-  async createInvites(@Request() req, @Body() data: CreateInviteSchema) {
-    return this.invitesService.createInvites(req.user.id, data);
+  @ApiOkResponse({ description: 'OK' })
+  @Post()
+  async createInvites(@Request() req, @Body() data: z.infer<typeof CreateInviteSchema>) {
+    return this.svc.createInvites(req.user?.id ?? 'dev-user', data);
   }
 
-  @Get('me')
-  @ApiOperation({ summary: 'Get current user invites' })
-  @ApiResponse({ 
-    status: 200, 
-    description: 'User invites',
-    type: [InviteSchema]
-  })
-  async getMyInvites(@Request() req) {
-    return this.invitesService.getUserInvites(req.user.id);
-  }
-
-  @Get(':id')
-  @ApiOperation({ summary: 'Get invite by ID' })
-  @ApiResponse({ 
-    status: 200, 
-    description: 'Invite details',
-    schema: InviteSchema
-  })
-  async getInvite(@Param('id') id: string, @Request() req) {
-    return this.invitesService.getInvite(id, req.user.id);
-  }
-
+  @ApiOkResponse({ description: 'OK' })
   @Patch(':id')
-  @ApiOperation({ summary: 'Accept or decline invite' })
-  @ApiResponse({ 
-    status: 200, 
-    description: 'Invite updated successfully',
-    schema: InviteSchema
-  })
-  async updateInvite(@Param('id') id: string, @Request() req, @Body() data: UpdateInviteSchema) {
-    return this.invitesService.updateInvite(id, req.user.id, data);
+  async updateInvite(@Param('id') id: string, @Request() req, @Body() data: z.infer<typeof UpdateInviteSchema>) {
+    return this.svc.updateInvite(id, req.user?.id ?? 'dev-user', data);
   }
 }

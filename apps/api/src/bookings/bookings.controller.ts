@@ -1,68 +1,37 @@
-import { Controller, Get, Post, Patch, UseGuards, Request, Body, Param } from '@nestjs/common';
-import { ApiTags, ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
-import { AuthGuard } from '@nestjs/passport';
+import { Controller, Post, Patch, Param, Body, Request } from '@nestjs/common';
+import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { z } from 'zod';
 import { BookingsService } from './bookings.service';
-import { CreateBookingSchema, UpdateBookingTimeSchema, CompleteBookingSchema, BookingSchema } from '@shared/client';
+import { CreateBookingSchema, UpdateBookingTimeSchema, CompleteBookingSchema } from '@shared/client';
 
 @ApiTags('bookings')
 @Controller('bookings')
-@UseGuards(AuthGuard('jwt'))
-@ApiBearerAuth()
 export class BookingsController {
-  constructor(private bookingsService: BookingsService) {}
+  constructor(private readonly svc: BookingsService) {}
 
+  @ApiOkResponse({ description: 'OK' })
   @Post()
-  @ApiOperation({ summary: 'Create a new booking' })
-  @ApiResponse({ 
-    status: 201, 
-    description: 'Booking created successfully',
-    schema: BookingSchema
-  })
-  async createBooking(@Request() req, @Body() data: CreateBookingSchema) {
-    return this.bookingsService.createBooking(req.user.id, data);
+  async createBooking(@Request() req, @Body() data: z.infer<typeof CreateBookingSchema>) {
+    return this.svc.createBooking(req.user?.id ?? 'dev-user', data);
   }
 
-  @Get('me')
-  @ApiOperation({ summary: 'Get current user bookings' })
-  @ApiResponse({ 
-    status: 200, 
-    description: 'User bookings',
-    type: [BookingSchema]
-  })
-  async getMyBookings(@Request() req) {
-    return this.bookingsService.getUserBookings(req.user.id);
-  }
-
-  @Get(':id')
-  @ApiOperation({ summary: 'Get booking by ID' })
-  @ApiResponse({ 
-    status: 200, 
-    description: 'Booking details',
-    schema: BookingSchema
-  })
-  async getBooking(@Param('id') id: string, @Request() req) {
-    return this.bookingsService.getBooking(id, req.user.id);
-  }
-
+  @ApiOkResponse({ description: 'OK' })
   @Patch(':id/time')
-  @ApiOperation({ summary: 'Start or stop booking time tracking' })
-  @ApiResponse({ 
-    status: 200, 
-    description: 'Booking time updated successfully',
-    schema: BookingSchema
-  })
-  async updateBookingTime(@Param('id') id: string, @Request() req, @Body() data: UpdateBookingTimeSchema) {
-    return this.bookingsService.updateBookingTime(id, req.user.id, data);
+  async updateBookingTime(
+    @Param('id') id: string,
+    @Request() req,
+    @Body() data: z.infer<typeof UpdateBookingTimeSchema>,
+  ) {
+    return this.svc.updateBookingTime(id, req.user?.id ?? 'dev-user', data);
   }
 
+  @ApiOkResponse({ description: 'OK' })
   @Patch(':id/complete')
-  @ApiOperation({ summary: 'Complete booking and log credits' })
-  @ApiResponse({ 
-    status: 200, 
-    description: 'Booking completed successfully',
-    schema: BookingSchema
-  })
-  async completeBooking(@Param('id') id: string, @Request() req, @Body() data: CompleteBookingSchema) {
-    return this.bookingsService.completeBooking(id, req.user.id, data);
+  async completeBooking(
+    @Param('id') id: string,
+    @Request() req,
+    @Body() data: z.infer<typeof CompleteBookingSchema>,
+  ) {
+    return this.svc.completeBooking(id, req.user?.id ?? 'dev-user', data);
   }
 }

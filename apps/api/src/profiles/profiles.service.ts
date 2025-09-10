@@ -1,60 +1,85 @@
-import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { CreateProfile, UpdateProfile, Profile } from '@shared/client';
+import { Profile as ProfileDTO, CreateProfile as CreateProfileDTO, UpdateProfile as UpdateProfileDTO } from '@shared/client';
+
+type AnyPrisma = { profile?: any; prisma?: any; client?: any; db?: any };
 
 @Injectable()
 export class ProfilesService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) {}
+  private get client(): AnyPrisma {
+    const p: any = this.prisma as any;
+    return p.profile ? p : p.prisma?.profile ? p.prisma : p.client?.profile ? p.client : p.db?.profile ? p.db : p;
+  }
+  private toIso(d: any) { return d && typeof d.toISOString === 'function' ? d.toISOString() : d ?? null; }
 
-  async getMyProfile(userId: string): Promise<Profile> {
-    const profile = await this.prisma.profile.findUnique({
-      where: { userId },
-    });
-
-    if (!profile) {
-      throw new NotFoundException('Profile not found');
-    }
-
-    return profile as Profile;
+  private toDto(p: any): ProfileDTO {
+    return {
+      id: p.id,
+      userId: p.userId,
+      bio: p.bio ?? undefined,
+      skillsTags: p.skills_tags ?? [],
+      languages: p.languages ?? [],
+      availabilitySlots: (p.availability as any) ?? [],
+      serviceAreaKm: p.service_area_km ?? 0,
+      crossGenderPolicy: p.cross_gender_policy,
+      mahramPreference: p.mahram_preference,
+      acceptedPaymentModes: p.accepted_payment_modes ? [p.accepted_payment_modes] : [],
+      createdAt: this.toIso(p.createdAt),
+      updatedAt: this.toIso(p.updatedAt),
+    } as ProfileDTO;
   }
 
-  async createProfile(userId: string, data: CreateProfile): Promise<Profile> {
-    const existingProfile = await this.prisma.profile.findUnique({
+  async createProfile(userId: string, data: CreateProfileDTO): Promise<ProfileDTO> {
+    const created = await (this.client as any).profile.upsert({
       where: { userId },
-    });
-
-    if (existingProfile) {
-      throw new ForbiddenException('Profile already exists');
-    }
-
-    const profile = await this.prisma.profile.create({
-      data: {
+      update: {
+        bio: data.bio ?? null,
+        skills_tags: data.skillsTags ?? [],
+        languages: data.languages ?? [],
+        availability: (data as any).availabilitySlots ?? [],
+        service_area_km: (data as any).serviceAreaKm ?? 0,
+        cross_gender_policy: (data as any).crossGenderPolicy ?? 'same_only',
+        mahram_preference: (data as any).mahramPreference ?? 'not_required',
+        accepted_payment_modes: (data as any).acceptedPaymentModes?.[0] ?? null,
+      },
+      create: {
         userId,
-        ...data,
+        bio: data.bio ?? null,
+        skills_tags: data.skillsTags ?? [],
+        languages: data.languages ?? [],
+        availability: (data as any).availabilitySlots ?? [],
+        service_area_km: (data as any).serviceAreaKm ?? 0,
+        cross_gender_policy: (data as any).crossGenderPolicy ?? 'same_only',
+        mahram_preference: (data as any).mahramPreference ?? 'not_required',
+        accepted_payment_modes: (data as any).acceptedPaymentModes?.[0] ?? null,
       },
     });
-
-    return profile as Profile;
+    return this.toDto(created);
   }
 
-  async updateProfile(userId: string, data: UpdateProfile): Promise<Profile> {
-    const profile = await this.prisma.profile.update({
-      where: { userId },
-      data,
-    });
-
-    return profile as Profile;
+  async getMyProfile(userId: string): Promise<ProfileDTO | null> {
+    const p = await (this.client as any).profile.findUnique({ where: { userId } });
+    return p ? this.toDto(p) : null;
   }
 
-  async getProfileByUserId(userId: string): Promise<Profile> {
-    const profile = await this.prisma.profile.findUnique({
+  async updateProfile(userId: string, data: UpdateProfileDTO): Promise<ProfileDTO> {
+    const existing = await (this.client as any).profile.findUnique({ where: { userId } });
+    if (!existing) throw new NotFoundException('Profile not found');
+
+    const updated = await (this.client as any).profile.update({
       where: { userId },
+      data: {
+        bio: data.bio ?? existing.bio ?? null,
+        skills_tags: data.skillsTags ?? existing.skills_tags ?? [],
+        languages: data.languages ?? existing.languages ?? [],
+        availability: (data as any).availabilitySlots ?? existing.availability ?? [],
+        service_area_km: (data as any).serviceAreaKm ?? existing.service_area_km ?? 0,
+        cross_gender_policy: (data as any).crossGenderPolicy ?? existing.cross_gender_policy,
+        mahram_preference: (data as any).mahramPreference ?? existing.mahram_preference,
+        accepted_payment_modes: (data as any).acceptedPaymentModes?.[0] ?? existing.accepted_payment_modes ?? null,
+      },
     });
-
-    if (!profile) {
-      throw new NotFoundException('Profile not found');
-    }
-
-    return profile as Profile;
+    return this.toDto(updated);
   }
 }

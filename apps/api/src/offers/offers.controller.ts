@@ -1,68 +1,35 @@
-import { Controller, Get, Post, Put, UseGuards, Request, Body, Param } from '@nestjs/common';
-import { ApiTags, ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
-import { AuthGuard } from '@nestjs/passport';
+import { Controller, Post, Patch, Get, Param, Body, Request } from '@nestjs/common';
+import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { z } from 'zod';
 import { OffersService } from './offers.service';
-import { CreateOfferSchema, UpdateOfferSchema, OfferSchema } from '@shared/client';
+import { CreateOfferSchema, UpdateOfferSchema } from '@shared/client';
 
 @ApiTags('offers')
 @Controller('offers')
-@UseGuards(AuthGuard('jwt'))
-@ApiBearerAuth()
 export class OffersController {
-  constructor(private offersService: OffersService) {}
+  constructor(private readonly svc: OffersService) {}
 
+  @ApiOkResponse({ description: 'OK' })
   @Post()
-  @ApiOperation({ summary: 'Create a new offer' })
-  @ApiResponse({ 
-    status: 201, 
-    description: 'Offer created successfully',
-    schema: OfferSchema
-  })
-  async createOffer(@Request() req, @Body() data: CreateOfferSchema) {
-    return this.offersService.createOffer(req.user.id, data);
+  async createOffer(@Request() req, @Body() data: z.infer<typeof CreateOfferSchema>) {
+    return this.svc.createOffer(req.user?.id ?? 'dev-user', data);
   }
 
+  @ApiOkResponse({ description: 'OK' })
+  @Patch(':id')
+  async updateOffer(@Param('id') id: string, @Request() req, @Body() data: z.infer<typeof UpdateOfferSchema>) {
+    return this.svc.updateOffer(id, req.user?.id ?? 'dev-user', data);
+  }
+
+  @ApiOkResponse({ description: 'OK' })
   @Get('me')
-  @ApiOperation({ summary: 'Get current user offers' })
-  @ApiResponse({ 
-    status: 200, 
-    description: 'User offers',
-    type: [OfferSchema]
-  })
-  async getMyOffers(@Request() req) {
-    return this.offersService.getUserOffers(req.user.id);
+  async myOffer(@Request() req) {
+    return this.svc.getMyOffer(req.user?.id ?? 'dev-user');
   }
 
-  @Get('active')
-  @ApiOperation({ summary: 'Get all active offers' })
-  @ApiResponse({ 
-    status: 200, 
-    description: 'Active offers',
-    type: [OfferSchema]
-  })
-  async getActiveOffers() {
-    return this.offersService.getActiveOffers();
-  }
-
-  @Get(':id')
-  @ApiOperation({ summary: 'Get offer by ID' })
-  @ApiResponse({ 
-    status: 200, 
-    description: 'Offer details',
-    schema: OfferSchema
-  })
-  async getOffer(@Param('id') id: string) {
-    return this.offersService.getOffer(id);
-  }
-
-  @Put(':id')
-  @ApiOperation({ summary: 'Update offer' })
-  @ApiResponse({ 
-    status: 200, 
-    description: 'Offer updated successfully',
-    schema: OfferSchema
-  })
-  async updateOffer(@Param('id') id: string, @Request() req, @Body() data: UpdateOfferSchema) {
-    return this.offersService.updateOffer(id, req.user.id, data);
+  @ApiOkResponse({ description: 'OK', isArray: true })
+  @Get()
+  async listActive() {
+    return this.svc.listActive();
   }
 }

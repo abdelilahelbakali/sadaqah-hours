@@ -1,13 +1,12 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-generator client {
-  provider = "prisma-client-js"
-}
+// apps/api/prisma/schema.prisma
 
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
 }
 
 enum Role {
@@ -66,126 +65,130 @@ model User {
   roles     Role[]
   createdAt DateTime @default(now())
 
-  // Relations
-  profile        Profile?
-  requests       Request[]
-  offers         Offer[]
-  matches        Match[]
-  invites        Invite[]
-  bookings       Booking[]
-  reviewsGiven   Review[] @relation("fromUser")
-  reviewsReceived Review[] @relation("toUser")
-  creditsLedger  CreditsLedger[]
-  demandLogs     DemandLog[]
+  // 1:1 profile
+  profile Profile?
 
-  @@map("users")
+  // Relations for convenience
+  requests        Request[]       @relation("UserRequests")
+  offers          Offer[]         @relation("UserOffers")
+  reviewsGiven    Review[]        @relation("fromUser")
+  reviewsReceived Review[]        @relation("toUser")
+  invitesAsPro    Invite[]        @relation("ProInvites")
+  credits         CreditsLedger[]
+  demandLogs      DemandLog[]
+  Match           Match[]
 }
 
 model Profile {
-  id                    String             @id @default(cuid())
-  userId                String             @unique
-  user                  User               @relation(fields: [userId], references: [id])
-  bio                   String?
-  skills_tags           String[]
-  languages             String[]
-  availability          Json?
-  service_area_km       Int?
-  cross_gender_policy   CrossGenderPolicy  @default(same_only)
-  mahram_preference     MahramPreference   @default(not_required)
+  id                     String            @id @default(cuid())
+  userId                 String            @unique
+  user                   User              @relation(fields: [userId], references: [id])
+  bio                    String?
+  skills_tags            String[]
+  languages              String[]
+  availability           Json?
+  service_area_km        Int?
+  cross_gender_policy    CrossGenderPolicy @default(same_only)
+  mahram_preference      MahramPreference  @default(not_required)
   accepted_payment_modes PaymentPlan?
-
-  @@map("profiles")
 }
 
 model Request {
-  id                    String           @id @default(cuid())
-  requesterId           String
-  requester             User             @relation(fields: [requesterId], references: [id])
-  category              String
-  description           String
-  mode                  ServiceMode
-  urgency               String?
-  location              String?
-  preferred_slots       Json?
-  safeguarding_flags    String[]
-  gender_pairing        GenderPairing    @default(require)
-  real_need_override    Boolean          @default(false)
-  mahram_option         Boolean          @default(false)
-  payment_preference    PaymentPlan?
-  weights_json          Json?
-  status                String           @default("open")
-  createdAt             DateTime         @default(now())
+  id                 String        @id @default(cuid())
+  requesterId        String
+  requester          User          @relation("UserRequests", fields: [requesterId], references: [id])
+  category           String
+  description        String
+  mode               ServiceMode
+  urgency            String?
+  location           String?
+  preferred_slots    Json?
+  safeguarding_flags String[]
+  gender_pairing     GenderPairing @default(require)
+  real_need_override Boolean       @default(false)
+  mahram_option      Boolean       @default(false)
+  payment_preference PaymentPlan?
+  weights_json       Json?
+  status             String        @default("open")
+  createdAt          DateTime      @default(now())
 
-  // Relations
-  matches   Match[]
-  invites   Invite[]
-  bookings  Booking[]
+  // Invitations sent to pros for this request
+  invites Invite[]
 
-  @@map("requests")
+  // Optional matches created from accepted invites
+  matches Match[]
+
+  @@index([requesterId])
 }
 
 model Offer {
-  id                    String        @id @default(cuid())
-  proId                 String
-  pro                   User          @relation(fields: [proId], references: [id])
-  categories            String[]
-  free_hours_cap        Int?
+  id                     String       @id @default(cuid())
+  proId                  String
+  pro                    User         @relation("UserOffers", fields: [proId], references: [id])
+  categories             String[]
+  free_hours_cap         Int?
   accepted_payment_modes PaymentPlan?
-  discount_policy       String?
-  materials_policy      String?
-  active                Boolean       @default(true)
+  discount_policy        String?
+  materials_policy       String?
+  active                 Boolean      @default(true)
+  createdAt              DateTime     @default(now())
+  updatedAt              DateTime     @updatedAt
 
-  @@map("offers")
+  @@index([proId])
 }
 
 model Match {
-  id                      String      @id @default(cuid())
-  requestId               String
-  proId                   String
-  request                 Request      @relation(fields: [requestId], references: [id])
-  pro                     User         @relation(fields: [proId], references: [id])
-  match_score             Decimal
+  id                         String   @id @default(cuid())
+  requestId                  String
+  request                    Request  @relation(fields: [requestId], references: [id])
+  proId                      String
+  pro                        User     @relation(fields: [proId], references: [id])
+  match_score                Decimal
   match_score_breakdown_json Json?
-  status                  String       @default("suggested")
+  status                     String   @default("suggested")
+  createdAt                  DateTime @default(now())
+  updatedAt                  DateTime @updatedAt
 
-  // Relations
-  invites Invite[]
-  bookings Booking[]
+  booking Booking?
 
-  @@unique([requestId, proId])
-  @@map("matches")
+  @@index([requestId])
+  @@index([proId])
 }
 
 model Invite {
-  id        String      @id @default(cuid())
+  id        String       @id @default(cuid())
   requestId String
+  request   Request      @relation(fields: [requestId], references: [id])
   proId     String
-  request   Request     @relation(fields: [requestId], references: [id])
-  pro       User        @relation(fields: [proId], references: [id])
+  pro       User         @relation("ProInvites", fields: [proId], references: [id])
   status    InviteStatus @default(invited)
-  createdAt DateTime    @default(now())
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
   expiresAt DateTime?
 
-  @@unique([requestId, proId])
-  @@map("invites")
+  @@unique([requestId, proId], name: "requestId_proId")
+  @@index([requestId])
+  @@index([proId])
 }
 
 model Booking {
-  id              String        @id @default(cuid())
-  matchId         String        @unique
-  match           Match         @relation(fields: [matchId], references: [id])
-  agreed_slots    Json?
-  location        String?
-  checklist       Json?
-  startedAt       DateTime?
-  endedAt         DateTime?
-  actual_hours    Decimal?
-  effort_band     EffortBand    @default(standard)
-  credits_logged  Decimal?
-  payment_plan    PaymentPlan?
-  payment_status  PaymentStatus @default(none)
+  id      String @id @default(cuid())
+  matchId String @unique
+  match   Match  @relation(fields: [matchId], references: [id])
 
-  @@map("bookings")
+  agreed_slots   Json?
+  location       String?
+  checklist      Json?
+  startedAt      DateTime?
+  endedAt        DateTime?
+  actual_hours   Decimal?
+  effort_band    EffortBand    @default(standard)
+  credits_logged Decimal?
+  payment_plan   PaymentPlan?
+  payment_status PaymentStatus @default(none)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 model Review {
@@ -198,22 +201,24 @@ model Review {
   tags      String[]
   comment   String?
   createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  @@unique([fromId, toId])
-  @@map("reviews")
+  @@unique([fromId, toId], name: "fromId_toId")
+  @@index([fromId])
+  @@index([toId])
 }
 
 model CreditsLedger {
-  id           String   @id @default(cuid())
-  userId       String
-  user         User     @relation(fields: [userId], references: [id])
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id])
   credits_delta Decimal
-  source       String
-  reason       String?
-  related_id   String?
-  createdAt    DateTime @default(now())
+  source        String
+  reason        String?
+  related_id    String?
+  createdAt     DateTime @default(now())
 
-  @@map("credits_ledger")
+  @@index([userId])
 }
 
 model DemandLog {
@@ -225,5 +230,5 @@ model DemandLog {
   radius_km   Int
   createdAt   DateTime @default(now())
 
-  @@map("demand_logs")
+  @@index([requesterId])
 }

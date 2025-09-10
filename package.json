@@ -2,14 +2,22 @@
   "name": "sadaqah-hours",
   "private": true,
   "packageManager": "pnpm@9.0.0",
+  "workspaces": ["apps/*", "packages/*"],
   "devDependencies": {
     "turbo": "^2.0.0"
   },
-  "workspaces": ["apps/*","packages/*"],
   "scripts": {
     "dev": "turbo run dev --parallel",
     "build": "turbo run build",
     "lint": "turbo run lint",
     "test": "turbo run test"
+  },
+  "pnpm": {
+    "overrides": {
+      "fastify": "4.29.1",
+      "@fastify/helmet": "11.1.1",
+      "@fastify/cors": "8.5.0"
+    }
   }
 }
+

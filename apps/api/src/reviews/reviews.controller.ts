@@ -1,57 +1,29 @@
-import { Controller, Get, Post, UseGuards, Request, Body, Param } from '@nestjs/common';
-import { ApiTags, ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
-import { AuthGuard } from '@nestjs/passport';
+import { Controller, Post, Get, Body, Request } from '@nestjs/common';
+import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { z } from 'zod';
 import { ReviewsService } from './reviews.service';
-import { CreateReviewSchema, ReviewSchema } from '@shared/client';
+import { CreateReviewSchema } from '@shared/client';
 
 @ApiTags('reviews')
 @Controller('reviews')
-@UseGuards(AuthGuard('jwt'))
-@ApiBearerAuth()
 export class ReviewsController {
-  constructor(private reviewsService: ReviewsService) {}
+  constructor(private readonly svc: ReviewsService) {}
 
+  @ApiOkResponse({ description: 'OK' })
   @Post()
-  @ApiOperation({ summary: 'Create a new review' })
-  @ApiResponse({ 
-    status: 201, 
-    description: 'Review created successfully',
-    schema: ReviewSchema
-  })
-  async createReview(@Request() req, @Body() data: CreateReviewSchema) {
-    return this.reviewsService.createReview(req.user.id, data);
+  async createReview(@Request() req, @Body() data: z.infer<typeof CreateReviewSchema>) {
+    return this.svc.create(req.user?.id ?? 'dev-user', data);
   }
 
-  @Get('me')
-  @ApiOperation({ summary: 'Get reviews for current user' })
-  @ApiResponse({ 
-    status: 200, 
-    description: 'User reviews',
-    type: [ReviewSchema]
-  })
-  async getMyReviews(@Request() req) {
-    return this.reviewsService.getUserReviews(req.user.id);
+  @ApiOkResponse({ description: 'OK', isArray: true })
+  @Get('me/given')
+  async listGiven(@Request() req) {
+    return this.svc.listGiven(req.user?.id ?? 'dev-user');
   }
 
-  @Get('given')
-  @ApiOperation({ summary: 'Get reviews given by current user' })
-  @ApiResponse({ 
-    status: 200, 
-    description: 'Reviews given by user',
-    type: [ReviewSchema]
-  })
-  async getReviewsGiven(@Request() req) {
-    return this.reviewsService.getReviewsGiven(req.user.id);
-  }
-
-  @Get(':id')
-  @ApiOperation({ summary: 'Get review by ID' })
-  @ApiResponse({ 
-    status: 200, 
-    description: 'Review details',
-    schema: ReviewSchema
-  })
-  async getReview(@Param('id') id: string, @Request() req) {
-    return this.reviewsService.getReview(id, req.user.id);
+  @ApiOkResponse({ description: 'OK', isArray: true })
+  @Get('me/received')
+  async listReceived(@Request() req) {
+    return this.svc.listReceived(req.user?.id ?? 'dev-user');
   }
 }

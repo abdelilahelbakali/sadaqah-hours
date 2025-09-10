@@ -1,17 +1,24 @@
 import { z } from 'zod';
 
-// Enums
+/** ===== Enums (lower-case to match Prisma) ===== */
 export const RoleSchema = z.enum(['beneficiary', 'professional', 'admin']);
 export const ServiceModeSchema = z.enum(['online', 'in_person']);
+export const RequestModeSchema = ServiceModeSchema; // alias for convenience
 export const GenderPairingSchema = z.enum(['require', 'prefer', 'ignore']);
 export const CrossGenderPolicySchema = z.enum(['same_only', 'real_need_ok']);
 export const MahramPreferenceSchema = z.enum(['preferred', 'not_required']);
 export const EffortBandSchema = z.enum(['light', 'standard', 'specialist']);
 export const InviteStatusSchema = z.enum(['invited', 'accepted', 'declined', 'expired', 'filled']);
 export const PaymentPlanSchema = z.enum(['sadaqah', 'materials_only']);
-export const PaymentStatusSchema = z.enum(['none']);
+export const PaymentModeSchema = PaymentPlanSchema; // alias (you referenced this name)
+export const PaymentStatusSchema = z.enum(['none']); // v1 fixed
+export const UrgencySchema = z.enum(['normal', 'fast', 'urgent']);
+export const RequestStatusSchema = z.enum(['open', 'matched', 'closed', 'cancelled']);
+export const MatchStatusSchema = z.enum(['suggested', 'pending', 'accepted', 'declined', 'filled']);
+export const BookingStatusSchema = z.enum(['scheduled', 'in_progress', 'completed']); // API-level, not in DB
+export const CreditsSourceSchema = z.enum(['booking', 'forum', 'bonus', 'penalty']);
 
-// Base schemas
+/** ===== Base pieces ===== */
 export const TimeSlotSchema = z.object({
   start: z.string().datetime(),
   end: z.string().datetime(),
@@ -20,10 +27,12 @@ export const TimeSlotSchema = z.object({
 export const LocationSchema = z.object({
   address: z.string(),
   city: z.string(),
-  coordinates: z.object({
-    lat: z.number(),
-    lng: z.number(),
-  }).optional(),
+  coordinates: z
+    .object({
+      lat: z.number(),
+      lng: z.number(),
+    })
+    .optional(),
 });
 
 export const WeightsSchema = z.object({
@@ -34,112 +43,104 @@ export const WeightsSchema = z.object({
   competencyTier: z.number().min(0).max(1).optional(),
 });
 
-// User schemas
+/** ===== Users ===== */
 export const UserSchema = z.object({
   id: z.string(),
   email: z.string().email(),
   roles: z.array(RoleSchema),
   createdAt: z.string().datetime(),
 });
-
 export const CreateUserSchema = z.object({
   email: z.string().email(),
-  roles: z.array(RoleSchema),
+  roles: z.array(RoleSchema).default(['beneficiary']),
 });
 
-// Profile schemas
+/** ===== Profiles (API = camelCase; services map to snake_case for Prisma) ===== */
 export const ProfileSchema = z.object({
   id: z.string(),
   userId: z.string(),
   bio: z.string().optional(),
-  skillsTags: z.array(z.string()),
-  languages: z.array(z.string()),
-  availabilitySlots: z.array(TimeSlotSchema),
-  serviceAreaKm: z.number().int().min(1).max(100),
-  crossGenderPolicy: CrossGenderPolicySchema,
-  mahramPreference: MahramPreferenceSchema,
-  acceptedPaymentModes: z.array(PaymentModeSchema),
-  createdAt: z.string().datetime(),
-  updatedAt: z.string().datetime(),
+  skillsTags: z.array(z.string()).default([]),
+  languages: z.array(z.string()).default([]),
+  availabilitySlots: z.array(TimeSlotSchema).default([]),
+  serviceAreaKm: z.number().int().min(0).default(0),
+  crossGenderPolicy: CrossGenderPolicySchema.default('same_only'),
+  mahramPreference: MahramPreferenceSchema.default('not_required'),
+  acceptedPaymentModes: z.array(PaymentPlanSchema).default([]),
+  createdAt: z.string().datetime().optional(),
+  updatedAt: z.string().datetime().optional(),
 });
-
 export const CreateProfileSchema = z.object({
   bio: z.string().optional(),
-  skills_tags: z.array(z.string()),
-  languages: z.array(z.string()),
-  availability: z.array(TimeSlotSchema).optional(),
-  service_area_km: z.number().int().min(1).max(100).optional(),
-  cross_gender_policy: CrossGenderPolicySchema.default('same_only'),
-  mahram_preference: MahramPreferenceSchema.default('not_required'),
-  accepted_payment_modes: PaymentPlanSchema.optional(),
+  skillsTags: z.array(z.string()).default([]),
+  languages: z.array(z.string()).default([]),
+  availabilitySlots: z.array(TimeSlotSchema).default([]),
+  serviceAreaKm: z.number().int().min(0).default(0),
+  crossGenderPolicy: CrossGenderPolicySchema.default('same_only'),
+  mahramPreference: MahramPreferenceSchema.default('not_required'),
+  acceptedPaymentModes: z.array(PaymentPlanSchema).default([]),
 });
-
 export const UpdateProfileSchema = CreateProfileSchema.partial();
 
-// Request schemas
+/** ===== Requests (API = camelCase) ===== */
 export const RequestSchema = z.object({
   id: z.string(),
   requesterId: z.string(),
   category: z.string(),
-  description: z.string(),
+  description: z.string().optional(),
   mode: RequestModeSchema,
-  urgency: UrgencySchema,
+  urgency: UrgencySchema.optional(),
   location: z.string().optional(),
-  preferredSlots: z.array(TimeSlotSchema),
-  safeguardingFlags: z.array(z.string()),
-  genderPairing: GenderPairingSchema,
-  realNeedOverride: z.boolean(),
-  mahramOption: z.boolean(),
+  preferredSlots: z.array(TimeSlotSchema).default([]),
+  safeguardingFlags: z.array(z.string()).default([]),
+  genderPairing: GenderPairingSchema.default('require'),
+  realNeedOverride: z.boolean().default(false),
+  mahramOption: z.boolean().default(false),
   paymentPreference: PaymentModeSchema.optional(),
-  weightsJson: WeightsSchema,
-  status: RequestStatusSchema,
-  createdAt: z.string().datetime(),
-  updatedAt: z.string().datetime(),
+  weightsJson: WeightsSchema.default({}),
+  status: RequestStatusSchema.default('open'),
+  createdAt: z.string().datetime().optional(),
+  updatedAt: z.string().datetime().optional(),
 });
-
 export const CreateRequestSchema = z.object({
   category: z.string(),
-  description: z.string(),
-  mode: ServiceModeSchema,
-  urgency: z.string().optional(),
+  description: z.string().optional(),
+  mode: RequestModeSchema,
+  urgency: UrgencySchema.optional(),
   location: z.string().optional(),
-  preferred_slots: z.array(TimeSlotSchema).optional(),
-  safeguarding_flags: z.array(z.string()).default([]),
-  gender_pairing: GenderPairingSchema.default('require'),
-  real_need_override: z.boolean().default(false),
-  mahram_option: z.boolean().default(false),
-  payment_preference: PaymentPlanSchema.optional(),
-  weights_json: WeightsSchema,
+  preferredSlots: z.array(TimeSlotSchema).default([]),
+  safeguardingFlags: z.array(z.string()).default([]),
+  genderPairing: GenderPairingSchema.default('require'),
+  realNeedOverride: z.boolean().default(false),
+  mahramOption: z.boolean().default(false),
+  paymentPreference: PaymentModeSchema.optional(),
+  weightsJson: WeightsSchema.default({}),
 });
-
 export const UpdateRequestSchema = CreateRequestSchema.partial();
 
-// Offer schemas
+/** ===== Offers (API = camelCase) ===== */
 export const OfferSchema = z.object({
   id: z.string(),
   proId: z.string(),
-  categories: z.array(z.string()),
-  freeHoursCap: z.number().int().min(0),
-  acceptedPaymentModes: z.array(PaymentModeSchema),
+  categories: z.array(z.string()).default([]),
+  freeHoursCap: z.number().int().min(0).default(0),
+  acceptedPaymentModes: z.array(PaymentModeSchema).default([]),
   discountPolicy: z.string().optional(),
   materialsPolicy: z.string().optional(),
   active: z.boolean(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 });
-
 export const CreateOfferSchema = z.object({
-  categories: z.array(z.string()),
-  free_hours_cap: z.number().int().min(0).optional(),
-  accepted_payment_modes: PaymentPlanSchema.optional(),
-  discount_policy: z.string().optional(),
-  materials_policy: z.string().optional(),
-  active: z.boolean().default(true),
+  categories: z.array(z.string()).default([]),
+  freeHoursCap: z.number().int().min(0).default(0),
+  acceptedPaymentModes: z.array(PaymentModeSchema).default([]),
+  discountPolicy: z.string().optional(),
+  materialsPolicy: z.string().optional(),
 });
-
 export const UpdateOfferSchema = CreateOfferSchema.partial();
 
-// Match schemas
+/** ===== Matching ===== */
 export const MatchScoreBreakdownSchema = z.object({
   skillMatch: z.number(),
   availabilityOverlap: z.number(),
@@ -148,7 +149,6 @@ export const MatchScoreBreakdownSchema = z.object({
   competencyTier: z.number(),
   whyThisMatch: z.array(z.string()),
 });
-
 export const MatchSchema = z.object({
   id: z.string(),
   requestId: z.string(),
@@ -159,35 +159,39 @@ export const MatchSchema = z.object({
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 });
+export const MatchRequestSchema = z
+  .object({
+    requestId: z.string().optional(),
+    request: CreateRequestSchema.optional(),
+  })
+  .refine((d) => !!(d.requestId || d.request), {
+    message: 'Either requestId or request must be provided',
+  });
 
-export const MatchRequestSchema = z.object({
-  requestId: z.string().optional(),
-  request: CreateRequestSchema.optional(),
-}).refine(data => data.requestId || data.request, {
-  message: "Either requestId or request must be provided",
+export const MatchResponseSchema = z.object({
+  matches: z.array(MatchSchema),
+  totalCount: z.number().int(),
 });
 
-// Invite schemas
+/** ===== Invites ===== */
 export const InviteSchema = z.object({
   id: z.string(),
   requestId: z.string(),
   proId: z.string(),
   status: InviteStatusSchema,
   createdAt: z.string().datetime(),
-  expiresAt: z.string().datetime(),
+  expiresAt: z.string().datetime().nullable().optional(),
   updatedAt: z.string().datetime(),
 });
-
 export const CreateInviteSchema = z.object({
   requestId: z.string(),
-  proIds: z.array(z.string()),
+  proIds: z.array(z.string()).min(1),
 });
-
 export const UpdateInviteSchema = z.object({
-  status: z.enum(['ACCEPTED', 'DECLINED']),
+  status: z.enum(['accepted', 'declined']),
 });
 
-// Booking schemas
+/** ===== Bookings (API DTO; DB has fewer columns) ===== */
 export const BookingChecklistSchema = z.object({
   safeguardingAcknowledged: z.boolean(),
   mahramArranged: z.boolean().optional(),
@@ -198,72 +202,66 @@ export const BookingChecklistSchema = z.object({
 export const BookingSchema = z.object({
   id: z.string(),
   matchId: z.string(),
-  requestId: z.string(),
-  proId: z.string(),
-  agreedSlots: z.array(TimeSlotSchema),
+  agreedSlots: z.array(TimeSlotSchema).default([]).optional(),
   location: z.string().optional(),
-  checklist: BookingChecklistSchema,
-  startedAt: z.string().datetime().optional(),
-  endedAt: z.string().datetime().optional(),
-  actualHours: z.number().optional(),
-  effortBand: EffortBandSchema,
-  creditsLogged: z.number().optional(),
+  checklist: BookingChecklistSchema.optional(),
+  startedAt: z.string().datetime().nullable().optional(),
+  endedAt: z.string().datetime().nullable().optional(),
+  actualHours: z.number().nullable().optional(),
+  effortBand: EffortBandSchema.default('standard'),
+  creditsLogged: z.number().default(0),
   paymentPlan: PaymentModeSchema.optional(),
-  paymentStatus: PaymentStatusSchema,
-  status: BookingStatusSchema,
-  createdAt: z.string().datetime(),
-  updatedAt: z.string().datetime(),
+  paymentStatus: PaymentStatusSchema.default('none'),
+  // status is an API-level convenience; DB does not store it
+  status: BookingStatusSchema.default('scheduled').optional(),
+  createdAt: z.string().datetime().optional(),
+  updatedAt: z.string().datetime().optional(),
 });
-
 export const CreateBookingSchema = z.object({
   matchId: z.string(),
-  agreed_slots: z.array(TimeSlotSchema).optional(),
+  agreedSlots: z.array(TimeSlotSchema).default([]).optional(),
   location: z.string().optional(),
-  checklist: BookingChecklistSchema,
-  effort_band: EffortBandSchema.default('standard'),
-  payment_plan: PaymentPlanSchema.optional(),
+  checklist: BookingChecklistSchema.optional(),
+  effortBand: EffortBandSchema.default('standard'),
+  paymentPlan: PaymentPlanSchema.optional(),
 });
-
 export const UpdateBookingTimeSchema = z.object({
   action: z.enum(['start', 'stop']),
-  timestamp: z.string().datetime(),
+  timestamp: z.string().datetime().optional(),
 });
-
 export const CompleteBookingSchema = z.object({
-  actual_hours: z.number().min(0),
-  final_checklist: BookingChecklistSchema,
+  actualHours: z.number().min(0).optional(),
+  finalChecklist: BookingChecklistSchema.optional(),
 });
 
-// Review schemas
+/** ===== Reviews ===== */
 export const ReviewSchema = z.object({
   id: z.string(),
   fromId: z.string(),
   toId: z.string(),
   stars: z.number().int().min(1).max(5),
-  tags: z.array(z.string()),
+  tags: z.array(z.string()).default([]),
   comment: z.string().optional(),
   createdAt: z.string().datetime(),
 });
-
 export const CreateReviewSchema = z.object({
   toId: z.string(),
   stars: z.number().int().min(1).max(5),
-  tags: z.array(z.string()),
+  tags: z.array(z.string()).default([]).optional(),
   comment: z.string().optional(),
 });
 
-// Credits schemas
+/** ===== Credits & Demand ===== */
 export const CreditsLedgerSchema = z.object({
   id: z.string(),
   userId: z.string(),
   creditsDelta: z.number(),
   source: CreditsSourceSchema,
-  reason: z.string(),
+  reason: z.string().optional(),
   relatedId: z.string().optional(),
   createdAt: z.string().datetime(),
 });
 
-// Demand log schemas
 export const DemandLogSchema = z.object({
   id: z.string(),
   requesterId: z.string(),
@@ -272,31 +270,24 @@ export const DemandLogSchema = z.object({
   radiusKm: z.number().int(),
   createdAt: z.string().datetime(),
 });
-
 export const CreateDemandLogSchema = z.object({
-  skill_tag: z.string(),
+  skillTag: z.string(),
   city: z.string(),
-  radius_km: z.number().int(),
+  radiusKm: z.number().int(),
 });
 
-// API Response schemas
+/** ===== Health & Auth responses ===== */
 export const HealthResponseSchema = z.object({
   ok: z.boolean(),
   timestamp: z.string().datetime(),
 });
-
 export const AuthMeResponseSchema = z.object({
   id: z.string(),
-  email: z.string(),
+  email: z.string().email(),
   roles: z.array(RoleSchema),
 });
 
-export const MatchResponseSchema = z.object({
-  matches: z.array(MatchSchema),
-  totalCount: z.number().int(),
-});
-
-// Export all types
+/** ===== Types ===== */
 export type Role = z.infer<typeof RoleSchema>;
 export type ServiceMode = z.infer<typeof ServiceModeSchema>;
 export type GenderPairing = z.infer<typeof GenderPairingSchema>;
@@ -306,6 +297,11 @@ export type EffortBand = z.infer<typeof EffortBandSchema>;
 export type InviteStatus = z.infer<typeof InviteStatusSchema>;
 export type PaymentPlan = z.infer<typeof PaymentPlanSchema>;
 export type PaymentStatus = z.infer<typeof PaymentStatusSchema>;
+export type Urgency = z.infer<typeof UrgencySchema>;
+export type RequestStatus = z.infer<typeof RequestStatusSchema>;
+export type MatchStatus = z.infer<typeof MatchStatusSchema>;
+export type BookingStatus = z.infer<typeof BookingStatusSchema>;
+export type CreditsSource = z.infer<typeof CreditsSourceSchema>;
 
 export type TimeSlot = z.infer<typeof TimeSlotSchema>;
 export type Location = z.infer<typeof LocationSchema>;
@@ -324,6 +320,7 @@ export type UpdateOffer = z.infer<typeof UpdateOfferSchema>;
 export type MatchScoreBreakdown = z.infer<typeof MatchScoreBreakdownSchema>;
 export type Match = z.infer<typeof MatchSchema>;
 export type MatchRequest = z.infer<typeof MatchRequestSchema>;
+export type MatchResponse = z.infer<typeof MatchResponseSchema>;
 export type Invite = z.infer<typeof InviteSchema>;
 export type CreateInvite = z.infer<typeof CreateInviteSchema>;
 export type UpdateInvite = z.infer<typeof UpdateInviteSchema>;
@@ -339,4 +336,3 @@ export type DemandLog = z.infer<typeof DemandLogSchema>;
 export type CreateDemandLog = z.infer<typeof CreateDemandLogSchema>;
 export type HealthResponse = z.infer<typeof HealthResponseSchema>;
 export type AuthMeResponse = z.infer<typeof AuthMeResponseSchema>;
-export type MatchResponse = z.infer<typeof MatchResponseSchema>;
