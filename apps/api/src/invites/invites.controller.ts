@@ -1,4 +1,4 @@
-import { Controller, Post, Patch, Param, Body, Request } from '@nestjs/common';
+import { Controller, Post, Patch, Param, Body, Request, Get } from '@nestjs/common';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { InvitesService } from './invites.service';
@@ -19,5 +19,17 @@ export class InvitesController {
   @Patch(':id')
   async updateInvite(@Param('id') id: string, @Request() req, @Body() data: z.infer<typeof UpdateInviteSchema>) {
     return this.svc.updateInvite(id, req.user?.id ?? 'dev-user', data);
+  }
+
+  @ApiOkResponse({ description: 'OK' })
+  @Get('me')
+  async listMine(@Request() req) {
+    return this.svc.getUserInvites(req.user?.id ?? 'dev-user');
+  }
+
+  @ApiOkResponse({ description: 'OK' })
+  @Get(':id')
+  async getOne(@Param('id') id: string, @Request() req) {
+    return this.svc.getInvite(id, req.user?.id ?? 'dev-user');
   }
 }

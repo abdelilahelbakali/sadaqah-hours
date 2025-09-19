@@ -1,4 +1,4 @@
-import { Controller, Post, Patch, Param, Body, Request } from '@nestjs/common';
+import { Controller, Post, Patch, Get, Param, Body, Request } from '@nestjs/common';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { RequestsService } from './requests.service';
@@ -20,5 +20,16 @@ export class RequestsController {
   async updateRequest(@Param('id') id: string, @Request() req, @Body() data: z.infer<typeof UpdateRequestSchema>) {
     return this.svc.updateRequest(id, req.user?.id ?? 'dev-user', data);
   }
-}
 
+  @ApiOkResponse({ description: 'OK' })
+  @Get('me')
+  async listMyRequests(@Request() req) {
+    return this.svc.listMyRequests(req.user?.id ?? 'dev-user');
+  }
+
+  @ApiOkResponse({ description: 'OK' })
+  @Get(':id')
+  async getRequest(@Param('id') id: string, @Request() req) {
+    return this.svc.getRequest(id, req.user?.id ?? 'dev-user');
+  }
+}

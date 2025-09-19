@@ -1,3 +1,5 @@
+import { CreditsService } from '../credits/credits.service';
+
 import {
   Injectable,
   NotFoundException,
@@ -11,6 +13,7 @@ import {
   CompleteBooking,
   Booking,
 } from '@shared/client';
+import { NotificationsService } from '../notifications/notifications.service';
 
 type AnyPrisma = {
   booking?: any;
@@ -25,7 +28,11 @@ type AnyPrisma = {
 
 @Injectable()
 export class BookingsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly creditsService: CreditsService, // <-- inject credits service
+    private readonly notifications: NotificationsService,
+  ) {}
 
   /** Resolve the actual Prisma client regardless of PrismaService wrapping style. */
   private get client(): AnyPrisma {
@@ -42,12 +49,9 @@ export class BookingsService {
     const toIso = (d: any) =>
       d && typeof d.toISOString === 'function' ? d.toISOString() : d ?? null;
 
-    // derive a lightweight “status” for UI if your DTO expects it (optional):
-    // scheduled = no start yet; in_progress = started no end; completed = ended
     const derivedStatus =
       !b.startedAt ? 'scheduled' : !b.endedAt ? 'in_progress' : 'completed';
 
-    // credits_logged can be Decimal; make it number when possible
     const toNumber = (x: any) =>
       typeof x === 'object' && x !== null && 'toNumber' in x ? x.toNumber() : x;
 
@@ -62,13 +66,11 @@ export class BookingsService {
       actualHours: b.actual_hours ?? b.actualHours ?? null,
       effortBand: b.effort_band ?? b.effortBand,
       creditsLogged: toNumber(b.credits_logged ?? b.creditsLogged ?? 0),
-      paymentPlan: b.payment_plan ?? null, // label only in v1
+      paymentPlan: b.payment_plan ?? null,
       paymentStatus: b.payment_status ?? 'none',
       createdAt: toIso(b.createdAt),
       updatedAt: toIso(b.updatedAt),
-
-      // helpful context (extra fields are harmless for TS if cast)
-      // @ts-ignore (in case your DTO doesn’t include these fields)
+      // @ts-ignore
       proId: b.match?.proId,
       // @ts-ignore
       requestId: b.match?.requestId,
@@ -78,7 +80,6 @@ export class BookingsService {
   }
 
   async createBooking(userId: string, data: CreateBooking): Promise<Booking> {
-    // Verify match exists and belongs to the requester
     const match = await this.client.match.findUnique({
       where: { id: data.matchId },
       include: { request: true },
@@ -88,13 +89,11 @@ export class BookingsService {
     if (match.request.requesterId !== userId)
       throw new ForbiddenException('Access denied');
 
-    // Ensure no booking exists yet for this match (Booking.matchId is unique)
     const existing = await this.client.booking.findUnique({
       where: { matchId: data.matchId },
     });
     if (existing) return this.toBookingDto(existing);
 
-    // Create booking (map camelCase → snake_case)
     const created = await this.client.booking.create({
       data: {
         matchId: data.matchId,
@@ -102,13 +101,20 @@ export class BookingsService {
         location: data.location ?? null,
         checklist: data.checklist ?? null,
         effort_band: (data as any).effortBand ?? 'standard',
-        payment_plan: (data as any).paymentPlan ?? null, // v1 label only
-        // payment_status left default 'none'
+        payment_plan: (data as any).paymentPlan ?? null,
       },
       include: {
         match: { include: { request: true } },
       },
     });
+
+    // NEW: notify both sides
+    const requesterId = created.match.request.requesterId;
+    const proId = created.match.proId;
+    await Promise.all([
+      this.notifications.notify(requesterId, 'booking.created', { bookingId: created.id }),
+      this.notifications.notify(proId, 'booking.created', { bookingId: created.id }),
+    ]);
 
     return this.toBookingDto(created);
   }
@@ -125,7 +131,6 @@ export class BookingsService {
 
     if (!booking) throw new NotFoundException('Booking not found');
 
-    // Access allowed to requester or professional
     const requesterId = booking.match.request.requesterId;
     const proId = booking.match.proId;
     if (requesterId !== userId && proId !== userId)
@@ -135,7 +140,6 @@ export class BookingsService {
     const now = new Date((data as any).timestamp ?? Date.now());
 
     if (data.action === 'start') {
-      // was “SCHEDULED” → we consider “not started yet”
       if (booking.startedAt)
         throw new BadRequestException('Booking already started');
       updateData.startedAt = now;
@@ -147,7 +151,6 @@ export class BookingsService {
 
       updateData.endedAt = now;
 
-      // Calculate actual hours in 30-min blocks
       const startTime = new Date(booking.startedAt);
       const diffMs = now.getTime() - startTime.getTime();
       const diffHours = diffMs / (1000 * 60 * 60);
@@ -162,6 +165,19 @@ export class BookingsService {
       data: updateData,
       include: { match: { include: { request: true } } },
     });
+
+    // NEW: notify both sides about start/stop
+    if (data.action === 'start') {
+      await Promise.all([
+        this.notifications.notify(requesterId, 'booking.started', { bookingId: updated.id }),
+        this.notifications.notify(proId, 'booking.started', { bookingId: updated.id }),
+      ]);
+    } else if (data.action === 'stop') {
+      await Promise.all([
+        this.notifications.notify(requesterId, 'booking.stopped', { bookingId: updated.id }),
+        this.notifications.notify(proId, 'booking.stopped', { bookingId: updated.id }),
+      ]);
+    }
 
     return this.toBookingDto(updated);
   }
@@ -186,7 +202,6 @@ export class BookingsService {
     if (!booking.startedAt)
       throw new BadRequestException('Booking has not started');
 
-    // Compute credits from provided actualHours (rounded to 0.5h blocks)
     const effortBand = booking.effort_band ?? 'standard';
     const multipliers: Record<'light' | 'standard' | 'specialist', number> = {
       light: 0.75,
@@ -196,7 +211,6 @@ export class BookingsService {
 
     const actualHours =
       (data as any).actualHours ??
-      // derive from times if not provided
       (booking.startedAt &&
       (!booking.endedAt || isNaN(new Date(booking.endedAt).getTime()))
         ? (() => {
@@ -217,21 +231,17 @@ export class BookingsService {
         checklist: (data as any).finalChecklist ?? booking.checklist ?? null,
         credits_logged: credits,
         endedAt: booking.endedAt ? booking.endedAt : new Date(),
-        // v1 fixed: payment_status stays 'none'
       },
       include: { match: { include: { request: true } } },
     });
 
-    // Ledger entry for professional
-    await this.client.creditsLedger.create({
-      data: {
-        userId: proId,
-        credits_delta: credits,
-        source: 'booking',
-        reason: `Completed booking (${effortBand})`,
-        related_id: booking.id,
-      },
-    });
+    await this.creditsService.logForBooking(updated.id);
+
+    // NEW: notify both sides about completion
+    await Promise.all([
+      this.notifications.notify(requesterId, 'booking.completed', { bookingId: updated.id }),
+      this.notifications.notify(proId, 'booking.completed', { bookingId: updated.id }),
+    ]);
 
     return this.toBookingDto(updated);
   }
@@ -267,3 +277,4 @@ export class BookingsService {
     return this.toBookingDto(booking);
   }
 }
+

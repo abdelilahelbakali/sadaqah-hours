@@ -43,27 +43,30 @@ export class OffersService {
   }
 
   async createOffer(userId: string, data: CreateOfferDTO): Promise<OfferDTO> {
-    const created = await this.client.offer.upsert({
+    // Manual "upsert by proId" (since proId isn't unique in your schema)
+    const payload = {
+      categories: data.categories ?? [],
+      free_hours_cap: (data as any).freeHoursCap ?? 0,
+      accepted_payment_modes: (data as any).acceptedPaymentModes?.[0] ?? null, // enum: e.g. 'sadaqah'
+      discount_policy: (data as any).discountPolicy ?? null,
+      materials_policy: (data as any).materialsPolicy ?? null,
+      active: true,
+    };
+
+    const existing = await this.client.offer.findFirst({
       where: { proId: userId },
-      update: {
-        categories: data.categories ?? [],
-        free_hours_cap: (data as any).freeHoursCap ?? 0,
-        accepted_payment_modes: (data as any).acceptedPaymentModes?.[0] ?? null,
-        discount_policy: (data as any).discountPolicy ?? null,
-        materials_policy: (data as any).materialsPolicy ?? null,
-        active: true,
-      },
-      create: {
-        proId: userId,
-        categories: data.categories ?? [],
-        free_hours_cap: (data as any).freeHoursCap ?? 0,
-        accepted_payment_modes: (data as any).acceptedPaymentModes?.[0] ?? null,
-        discount_policy: (data as any).discountPolicy ?? null,
-        materials_policy: (data as any).materialsPolicy ?? null,
-        active: true,
-      },
     });
-    return this.toOfferDto(created);
+
+    const row = existing
+      ? await this.client.offer.update({
+          where: { id: existing.id },
+          data: payload,
+        })
+      : await this.client.offer.create({
+          data: { proId: userId, ...payload },
+        });
+
+    return this.toOfferDto(row);
   }
 
   async updateOffer(id: string, userId: string, data: UpdateOfferDTO): Promise<OfferDTO> {
@@ -76,7 +79,8 @@ export class OffersService {
       data: {
         categories: data.categories ?? offer.categories,
         free_hours_cap: (data as any).freeHoursCap ?? offer.free_hours_cap ?? 0,
-        accepted_payment_modes: (data as any).acceptedPaymentModes?.[0] ?? offer.accepted_payment_modes ?? null,
+        accepted_payment_modes:
+          (data as any).acceptedPaymentModes?.[0] ?? offer.accepted_payment_modes ?? null,
         discount_policy: (data as any).discountPolicy ?? offer.discount_policy ?? null,
         materials_policy: (data as any).materialsPolicy ?? offer.materials_policy ?? null,
       },
@@ -85,7 +89,7 @@ export class OffersService {
   }
 
   async getMyOffer(userId: string): Promise<OfferDTO | null> {
-    const offer = await this.client.offer.findUnique({
+    const offer = await this.client.offer.findFirst({
       where: { proId: userId },
     });
     return offer ? this.toOfferDto(offer) : null;

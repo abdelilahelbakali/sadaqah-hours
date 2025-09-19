@@ -1,4 +1,4 @@
-import { Controller, Post, Patch, Param, Body, Request } from '@nestjs/common';
+import { Controller, Post, Patch, Get, Param, Body, Request } from '@nestjs/common';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { BookingsService } from './bookings.service';
@@ -33,5 +33,17 @@ export class BookingsController {
     @Body() data: z.infer<typeof CompleteBookingSchema>,
   ) {
     return this.svc.completeBooking(id, req.user?.id ?? 'dev-user', data);
+  }
+
+  @ApiOkResponse({ description: 'OK' })
+  @Get('me')
+  async getUserBookings(@Request() req) {
+    return this.svc.getUserBookings(req.user?.id ?? 'dev-user');
+  }
+
+  @ApiOkResponse({ description: 'OK' })
+  @Get(':id')
+  async getBooking(@Param('id') id: string, @Request() req) {
+    return this.svc.getBooking(id, req.user?.id ?? 'dev-user');
   }
 }

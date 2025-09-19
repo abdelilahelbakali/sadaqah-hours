@@ -2,8 +2,12 @@
   "name": "sadaqah-hours",
   "private": true,
   "packageManager": "pnpm@9.0.0",
-  "workspaces": ["apps/*", "packages/*"],
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "devDependencies": {
+    "kill-port": "^2.0.1",
     "turbo": "^2.0.0"
   },
   "scripts": {
@@ -20,4 +24,3 @@
     }
   }
 }
-

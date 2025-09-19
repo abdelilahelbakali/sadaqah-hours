@@ -1,10 +1,12 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
-import { AppModule } from './app.module';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
+import { AppModule } from './app.module';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, { cors: true });
+  const app = await NestFactory.create(AppModule, {
+    cors: { origin: ['http://localhost:3000'], credentials: true },
+  });
 
   const config = new DocumentBuilder()
     .setTitle('Sadaqah Hours API')
@@ -12,14 +14,32 @@ async function bootstrap() {
     .setVersion('1.0.0')
     .build();
 
-  // Deep scan helps when modules are split
-  const document = SwaggerModule.createDocument(app, config, { deepScanRoutes: true });
+  // same as checkpoint; deep scan so all feature modules show up
+  const document = SwaggerModule.createDocument(app, config, {
+    deepScanRoutes: true,
+  });
 
-  // Serve UI at /docs and JSON at /docs-json (same host/port)
-  SwaggerModule.setup('/docs', app, document, { jsonDocumentUrl: '/docs-json' });
+  // Serve Swagger UI + JSON on same host/port
+  SwaggerModule.setup('docs', app, document, {
+    jsonDocumentUrl: '/docs-json',
+  });
 
-  const port = Number(process.env.PORT || 3001);
+  const port = Number(process.env.PORT ?? 3001);
   await app.listen(port, '0.0.0.0');
+
+  // graceful shutdown so the port is freed between restarts
+  const stop = async (signal: string) => {
+    try {
+      await app.close();
+    } finally {
+      // eslint-disable-next-line no-console
+      console.log(`\nReceived ${signal}. API closed cleanly.`);
+      process.exit(0);
+    }
+  };
+  process.on('SIGINT', () => stop('SIGINT'));
+  process.on('SIGTERM', () => stop('SIGTERM'));
+  process.on('SIGHUP', () => stop('SIGHUP'));
 
   // eslint-disable-next-line no-console
   console.log(`[routes]
