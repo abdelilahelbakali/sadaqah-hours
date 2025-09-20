@@ -1,0 +1,7 @@
+# Cursor Rules
+- Only modify /apps/web (Next.js 14 App Router, TypeScript, Tailwind, shadcn/ui, React Query).
+- Do not modify backend or anything outside /apps/web.
+- Payments out of scope; hide or omit payment UI.
+- Use env: NEXT_PUBLIC_API_BASE, NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY, CLERK_SECRET_KEY.
+- Feature flags: { payments: false, notifications: true }.
+- API calls must hit the existing REST endpoints via a thin client in /apps/web/lib/api.ts using fetch and the dev header x-user-id (temporary).
