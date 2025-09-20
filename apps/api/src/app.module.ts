@@ -28,6 +28,8 @@ import { RequestIdMiddleware } from './common/request-id.middleware';
 import { RateLimitInterceptor } from './common/rate-limit.interceptor';
 import { IdempotencyInterceptor } from './common/idempotency.interceptor';
 import { IdempotencyStore } from './common/idempotency.store';
+import { MessagesModule } from './messages/messages.module';
+
 
 @Module({
   imports: [
@@ -46,6 +48,7 @@ import { IdempotencyStore } from './common/idempotency.store';
     AdminModule,
     ScheduleModule.forRoot(),
     WavesModule,
+    MessagesModule,
   ],
   controllers: [AppController],
   providers: [
