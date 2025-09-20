@@ -1,10 +1,11 @@
 import { Controller, Post, Put, Get, Body, Request } from '@nestjs/common';
-import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { ApiTags, ApiOkResponse, ApiSecurity } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ProfilesService } from './profiles.service';
 import { CreateProfileSchema, UpdateProfileSchema } from '@shared/client';
 
 @ApiTags('profiles')
+@ApiSecurity('x-user-id')
 @Controller('profiles')
 export class ProfilesController {
   constructor(private readonly svc: ProfilesService) {}

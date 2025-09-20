@@ -11,17 +11,17 @@ export class ReviewsController {
 
   @ApiOkResponse({ description: 'OK' })
   @Post()
-  async createReview(@Request() req, @Body() data: z.infer<typeof CreateReviewSchema>) {
-    return this.svc.create(req.user?.id ?? 'dev-user', data);
+  async create(@Request() req, @Body() data: z.infer<typeof CreateReviewSchema>) {
+    return this.svc.createReview(req.user?.id ?? 'dev-user', data);
   }
 
-  @ApiOkResponse({ description: 'OK', isArray: true })
+  @ApiOkResponse({ description: 'OK' })
   @Get('me/given')
   async listGiven(@Request() req) {
     return this.svc.listGiven(req.user?.id ?? 'dev-user');
   }
 
-  @ApiOkResponse({ description: 'OK', isArray: true })
+  @ApiOkResponse({ description: 'OK' })
   @Get('me/received')
   async listReceived(@Request() req) {
     return this.svc.listReceived(req.user?.id ?? 'dev-user');

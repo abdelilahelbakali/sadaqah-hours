@@ -1,10 +1,11 @@
 import { Controller, Post, Patch, Get, Param, Body, Request } from '@nestjs/common';
-import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { ApiTags, ApiOkResponse, ApiSecurity } from '@nestjs/swagger';
 import { z } from 'zod';
 import { OffersService } from './offers.service';
 import { CreateOfferSchema, UpdateOfferSchema } from '@shared/client';
 
 @ApiTags('offers')
+@ApiSecurity('x-user-id')
 @Controller('offers')
 export class OffersController {
   constructor(private readonly svc: OffersService) {}

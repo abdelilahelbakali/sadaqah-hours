@@ -1,5 +1,4 @@
-// apps/api/src/profiles/profiles.service.ts
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   Profile as ProfileDTO,
@@ -7,13 +6,12 @@ import {
   UpdateProfile as UpdateProfileDTO,
 } from '@shared/client';
 
-type AnyPrisma = { profile?: any; prisma?: any; client?: any; db?: any };
+type AnyPrisma = { profile?: any; user?: any; prisma?: any; client?: any; db?: any };
 
 @Injectable()
 export class ProfilesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Resolve the actual Prisma client regardless of wrapper shape */
   private get client(): AnyPrisma {
     const p: any = this.prisma as any;
     if (p.profile) return p;
@@ -27,7 +25,6 @@ export class ProfilesService {
     return d && typeof d.toISOString === 'function' ? d.toISOString() : d ?? null;
   }
 
-  /** Map DB → DTO (payments removed: always []) */
   private toDto(p: any): ProfileDTO {
     return {
       id: p.id,
@@ -39,15 +36,27 @@ export class ProfilesService {
       serviceAreaKm: p.service_area_km ?? 0,
       crossGenderPolicy: p.cross_gender_policy,
       mahramPreference: p.mahram_preference,
-      // strip payments for now
       acceptedPaymentModes: [],
       createdAt: this.toIso(p.createdAt),
       updatedAt: this.toIso(p.updatedAt),
     } as ProfileDTO;
   }
 
-  /** Create or update my profile (no payments touched) */
+  /** Soft-ensure the user exists, or throw a clean 404 (prevents FK crash). */
+  private async ensureUserExists(userId: string) {
+    if (!userId) throw new BadRequestException('Missing userId');
+    const user = await (this.client as any).user?.findUnique?.({ where: { id: userId } });
+    if (!user) {
+      // If you prefer auto-create instead of 404, swap the next line with a create().
+      throw new NotFoundException(`User ${userId} not found`);
+      // Example auto-create (only if your User schema allows id-only):
+      // await (this.client as any).user.create({ data: { id: userId } });
+    }
+  }
+
   async createProfile(userId: string, data: CreateProfileDTO): Promise<ProfileDTO> {
+    await this.ensureUserExists(userId);
+
     const created = await (this.client as any).profile.upsert({
       where: { userId },
       update: {
@@ -58,7 +67,6 @@ export class ProfilesService {
         service_area_km: (data as any).serviceAreaKm ?? 0,
         cross_gender_policy: (data as any).crossGenderPolicy ?? 'same_only',
         mahram_preference: (data as any).mahramPreference ?? 'not_required',
-        // NOTE: intentionally DO NOT set accepted_payment_modes
       },
       create: {
         userId,
@@ -69,7 +77,6 @@ export class ProfilesService {
         service_area_km: (data as any).serviceAreaKm ?? 0,
         cross_gender_policy: (data as any).crossGenderPolicy ?? 'same_only',
         mahram_preference: (data as any).mahramPreference ?? 'not_required',
-        // NOTE: intentionally DO NOT set accepted_payment_modes
       },
     });
 
@@ -82,6 +89,8 @@ export class ProfilesService {
   }
 
   async updateProfile(userId: string, data: UpdateProfileDTO): Promise<ProfileDTO> {
+    await this.ensureUserExists(userId);
+
     const existing = await (this.client as any).profile.findUnique({ where: { userId } });
     if (!existing) throw new NotFoundException('Profile not found');
 
@@ -99,7 +108,6 @@ export class ProfilesService {
           (data as any).crossGenderPolicy ?? existing.cross_gender_policy,
         mahram_preference:
           (data as any).mahramPreference ?? existing.mahram_preference,
-        // NOTE: intentionally DO NOT set accepted_payment_modes
       },
     });
 

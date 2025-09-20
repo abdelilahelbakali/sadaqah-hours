@@ -12,22 +12,37 @@ async function bootstrap() {
     .setTitle('Sadaqah Hours API')
     .setDescription('API for Sadaqah Hours platform')
     .setVersion('1.0.0')
+    .addApiKey(
+      { type: 'apiKey', name: 'x-user-id', in: 'header', description: 'Dev user id (e.g. u_pro_1 or u_beneficiary_1)' },
+      'x-user-id',
+    )
+    // <-- Make Swagger operations include the apiKey by default
+    .addSecurityRequirements('x-user-id')
     .build();
 
-  // same as checkpoint; deep scan so all feature modules show up
   const document = SwaggerModule.createDocument(app, config, {
     deepScanRoutes: true,
   });
 
-  // Serve Swagger UI + JSON on same host/port
   SwaggerModule.setup('docs', app, document, {
     jsonDocumentUrl: '/docs-json',
+    // Ensure Swagger UI keeps auth and (optionally) inject a default dev user if you forget to Authorize
+    swaggerOptions: {
+      persistAuthorization: true,
+      requestInterceptor: (req: any) => {
+        req.headers ||= {};
+        // If you didn't click "Authorize", fall back to a dev header so Try-It-Out works
+        if (!req.headers['x-user-id']) {
+          req.headers['x-user-id'] = 'u_pro_1'; // change in the Authorize modal per call if needed
+        }
+        return req;
+      },
+    },
   });
 
   const port = Number(process.env.PORT ?? 3001);
   await app.listen(port, '0.0.0.0');
 
-  // graceful shutdown so the port is freed between restarts
   const stop = async (signal: string) => {
     try {
       await app.close();
