@@ -1,0 +1,3 @@
+app/(auth)/onboarding/page.tsx
+app/(public)/help/page.tsx
+app/(public)/page.tsx

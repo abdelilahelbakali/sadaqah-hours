@@ -1,10 +1,18 @@
 import { authMiddleware } from "@clerk/nextjs";
 
 export default authMiddleware({
-  publicRoutes: ["/", "/help"],
-  ignoredRoutes: ["/api/webhooks(.*)"],
+  publicRoutes: [
+    "/",
+    "/help",
+    "/onboarding",
+    "/sign-in(.*)",
+    "/sign-up(.*)",
+  ],
 });
 
 export const config = {
-  matcher: ["/((?!.+\\.[\\w]+$|_next).*)", "/", "/(api|trpc)(.*)"],
+  matcher: [
+    // protect everything in app/ except _next/static, _next/image, assets
+    "/((?!_next/static|_next/image|favicon.ico|assets/).*)",
+  ],
 };

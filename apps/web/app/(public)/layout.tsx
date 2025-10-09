@@ -1,14 +1,9 @@
-import { Navbar } from "@/components/layout/navbar"
-
+// apps/web/app/(public)/layout.tsx
 export default function PublicLayout({
   children,
 }: {
-  children: React.ReactNode
+  children: React.ReactNode;
 }) {
-  return (
-    <div className="min-h-screen bg-background">
-      <Navbar />
-      {children}
-    </div>
-  )
+  // Navbar is already rendered at the root layout. Keep this layout minimal.
+  return <>{children}</>;
 }
